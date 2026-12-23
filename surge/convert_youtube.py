@@ -8,7 +8,10 @@
 - [Argument] switch/select -> #!arguments / #!arguments-desc
 - [Rule] 原样保留，丢弃 Surge 不支持的 PROTOCOL,QUIC 一条（UDP 443 已覆盖）
 - [Rewrite] request reject -> [URL Rewrite] _ reject；
-  Alt-Svc 响应头剥离 Surge 无对应写法，改为 [General] force-http-engine-hosts
+  Alt-Svc 响应头剥离 Surge 无对应写法，直接丢弃：Surge 对命中 MITM
+  hostname 的 QUIC 默认自动拦截（auto-quic-block），另有 [Rule] 的
+  UDP 443 REJECT 兜底。不要用 force-http-engine-hosts:443 代替，
+  那会让 Surge 把 443 的 TLS 连接当明文 HTTP 处理，干扰 MITM
 - [Script] request/response -> Surge http-request/http-response，
   参数 {${x}} -> argument JSON（select 型加引号，switch 型原样）
 - [MitM] hostname -> [MITM] %APPEND%（丢弃 rr* 这类 Surge 不支持的通配，已被 *.googlevideo.com 覆盖）
@@ -93,7 +96,7 @@ def parse_rewrites(lines: list) -> list:
     out = []
     for line in lines:
         if "Alt-Svc" in line:
-            continue  # Surge 无对应写法，改用 force-http-engine-hosts
+            continue  # Surge 无对应写法，靠 auto-quic-block + UDP REJECT 兜底
         m = re.match(r"request if \$\{url\} ~= /(.+)/i then reject\(\d+\)", line)
         if not m:
             fail(f"[Rewrite] 无法解析（上游可能改了结构）: {line}")
@@ -152,10 +155,13 @@ def parse_scripts(lines: list, arg_kinds: dict, hash_scripts: bool) -> list:
             for n in names:
                 if n not in arg_kinds:
                     fail(f"脚本引用了未声明的参数: {n}")
+                # Surge 的 argument 引号内不做反斜杠转义（对照 Maasea 原版
+                # YouTube.Enhance.sgmodule 的写法）：写 \" 会把反斜杠原样
+                # 传给脚本，JSON.parse 失败、开关全部失效
                 if arg_kinds[n] == "select":
-                    parts.append(f'\\"{n}\\":\\"{{{{{{{n}}}}}}}\\"')
+                    parts.append('"' + n + '":"{{{' + n + '}}}"')
                 else:
-                    parts.append(f'\\"{n}\\":{{{{{{{n}}}}}}}')
+                    parts.append('"' + n + '":{{{' + n + '}}}')
             argument = ',argument="{' + ",".join(parts) + '}"'
 
         name = script_slug(kind, pattern, url, i)
@@ -163,8 +169,8 @@ def parse_scripts(lines: list, arg_kinds: dict, hash_scripts: bool) -> list:
             name = f"{name}{i}"
         seen_names.add(name)
         scripts.append(
-            f"{name} = type=http-{kind},pattern={pattern},requires-body=true,"
-            f"binary-body-mode=true,max-size=-1,timeout=10,script-path={url}{argument}"
+            f"{name} = type=http-{kind},pattern={pattern},requires-body=1,"
+            f"binary-body-mode=1,max-size=-1,timeout=10,script-path={url}{argument}"
         )
     if not scripts:
         fail("[Script] 为空")
@@ -195,7 +201,6 @@ def convert(text: str, hash_scripts: bool = True) -> tuple:
     hostnames = [h for h in hostnames if "*" not in h or h.startswith("*.")]
     if not hostnames:
         fail("[MitM] hostname 为空")
-    force_hosts = [h for h in hostnames if h != "youtube.com"]
 
     arguments = ",".join(f"{a['name']}:{a['default']}" for a in args)
     arguments_desc = "开关填 true/false，默认全关（去广告核心始终开启）：" + "；".join(
@@ -210,10 +215,6 @@ def convert(text: str, hash_scripts: bool = True) -> tuple:
         "#!homepage=https://github.com/TomCatXue/MyCookieCenter",
         f"#!arguments={arguments}",
         f"#!arguments-desc={arguments_desc}",
-        "",
-        "[General]",
-        "force-http-engine-hosts = %APPEND% "
-        + ", ".join(f"{h}:443" for h in force_hosts),
         "",
         "[Rule]",
         "# 封锁 YouTube 的 QUIC (UDP 443)，强迫回退 TCP/HTTPS，确保 MitM 捕获",
