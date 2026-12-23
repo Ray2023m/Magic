@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""把 TomCatXue/MyCookieCenter 的 Loon YouTube_Ad 插件自动转化成 Surge 模块。
+
+上游: https://github.com/TomCatXue/MyCookieCenter/blob/main/loon/YouTube_Ad.plugin
+输出: surge/modules/YouTube.sgmodule（固定文件名，版本号写在模块 #!name 里）
+
+转化规则（机械转换，不改上游脚本本身）:
+- [Argument] switch/select -> #!arguments / #!arguments-desc
+- [Rule] 原样保留，丢弃 Surge 不支持的 PROTOCOL,QUIC 一条（UDP 443 已覆盖）
+- [Rewrite] request reject -> [URL Rewrite] _ reject；
+  Alt-Svc 响应头剥离 Surge 无对应写法，改为 [General] force-http-engine-hosts
+- [Script] request/response -> Surge http-request/http-response，
+  参数 {${x}} -> argument JSON（select 型加引号，switch 型原样）
+- [MitM] hostname -> [MITM] %APPEND%（丢弃 rr* 这类 Surge 不支持的通配，已被 *.googlevideo.com 覆盖）
+- script-path 的 ?v= 换成本脚本对上游 JS 内容算的 sha256 前 8 位：
+  上游只改 JS 没 bump 插件版本时，模块也会变，Surge 会重新拉脚本
+
+上游结构大改（解析不到脚本/版本/参数对不上）时直接报错退出，不产出坏模块。
+输出不含生成时间戳：上游没变，输出逐字节不变，工作流就不会空提交。
+"""
+
+import argparse
+import hashlib
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+UPSTREAM_URL = (
+    "https://raw.githubusercontent.com/TomCatXue/MyCookieCenter/"
+    "main/loon/YouTube_Ad.plugin"
+)
+MODULE_NAME = "YouTube.sgmodule"
+OLD_MODULE_GLOB = "YouTube.AdBlock.TomCatXue-v*.sgmodule"  # 旧带版本号文件名，清理用
+
+
+def fetch(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "youtube-surge-sync"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read()
+
+
+def fail(msg: str) -> None:
+    print(f"转化失败: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def parse_plugin(text: str) -> dict:
+    meta, sections, current = {}, {}, None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("#!"):
+            m = re.match(r"#!(\w+)\s*=\s*(.*)", line)
+            if m:
+                meta[m.group(1)] = m.group(2).strip()
+            continue
+        m = re.match(r"\[(\w+)\]", line)
+        if m:
+            current = m.group(1)
+            sections.setdefault(current, [])
+            continue
+        if current and line and not line.startswith("#"):
+            sections[current].append(line)
+    return {"meta": meta, "sections": sections}
+
+
+def parse_arguments(lines: list) -> list:
+    args = []
+    for line in lines:
+        m = re.match(r"(\w+)\s*=\s*(switch|select)\s*,\s*(.+)", line)
+        if not m:
+            fail(f"[Argument] 无法解析: {line}")
+        name, kind, rest = m.groups()
+        # rest 形如: false, true, tag=..., desc=...  或  "zh-CN", "zh-CN", "en-US", tag=..., desc=...
+        default = rest.split(",")[0].strip().strip('"')
+        tag = re.search(r"tag=([^,]+)", rest)
+        desc = re.search(r"desc=(.+)$", rest)
+        args.append({
+            "name": name, "kind": kind, "default": default,
+            "tag": tag.group(1).strip() if tag else name,
+            "desc": desc.group(1).strip() if desc else "",
+        })
+    if not args:
+        fail("[Argument] 为空")
+    return args
+
+
+def unescape_pattern(pat: str) -> str:
+    return pat.replace("\\/", "/")
+
+
+def parse_rewrites(lines: list) -> list:
+    out = []
+    for line in lines:
+        if "Alt-Svc" in line:
+            continue  # Surge 无对应写法，改用 force-http-engine-hosts
+        m = re.match(r"request if \$\{url\} ~= /(.+)/i then reject\(\d+\)", line)
+        if not m:
+            fail(f"[Rewrite] 无法解析（上游可能改了结构）: {line}")
+        out.append(unescape_pattern(m.group(1)))
+    return out
+
+
+SCRIPT_RE = re.compile(
+    r"(request|response) if \$\{url\} ~= /(.+)/i then script\(\"([^\"]+)\""
+    r"(?:\s*,\s*\{((?:\$\{\w+\}(?:\s*,\s*)?)+)\})?\) with (.+)$"
+)
+
+
+def script_slug(kind: str, pattern: str, url: str, index: int) -> str:
+    stem = Path(url.split("?")[0]).stem  # youtube_request / youtube_response / youtube_key / youtube_ump
+    suffix = stem.removeprefix("youtube_")
+    if kind == "request":
+        m = re.search(r"/v1/(?:player/)?(\w+)\(\?:", pattern) or \
+            re.search(r"googlevideo\\\.com/(\w+)\(\?:", pattern)
+        return f"youtube.request.{m.group(1)}" if m else f"youtube.request.{suffix}{index}"
+    if suffix == "response":
+        return "youtube.response"
+    return f"youtube.response.{suffix}"
+
+
+def parse_scripts(lines: list, arg_kinds: dict, hash_scripts: bool) -> list:
+    scripts, seen_names = [], set()
+    hash_cache = {}
+    for i, line in enumerate(lines):
+        m = SCRIPT_RE.match(line)
+        if not m:
+            fail(f"[Script] 无法解析（上游可能改了结构）: {line}")
+        kind, pattern, url, arg_vars, opts = m.groups()
+        pattern = unescape_pattern(pattern)
+        try:
+            re.compile(pattern)
+        except re.error as e:
+            fail(f"脚本正则不合法: {pattern} ({e})")
+
+        if hash_scripts:
+            base = url.split("?")[0]
+            if base not in hash_cache:
+                try:
+                    hash_cache[base] = hashlib.sha256(fetch(base)).hexdigest()[:8]
+                except Exception as e:  # 拉不到就保留上游 ?v=，不阻塞转化
+                    print(f"警告: 脚本内容拉取失败，保留上游 ?v=: {base} ({e})",
+                          file=sys.stderr)
+                    hash_cache[base] = None
+            if hash_cache[base]:
+                url = f"{base}?v={hash_cache[base]}"
+
+        argument = ""
+        if arg_vars:
+            names = re.findall(r"\$\{(\w+)\}", arg_vars)
+            parts = []
+            for n in names:
+                if n not in arg_kinds:
+                    fail(f"脚本引用了未声明的参数: {n}")
+                if arg_kinds[n] == "select":
+                    parts.append(f'\\"{n}\\":\\"{{{{{{{n}}}}}}}\\"')
+                else:
+                    parts.append(f'\\"{n}\\":{{{{{{{n}}}}}}}')
+            argument = ',argument="{' + ",".join(parts) + '}"'
+
+        name = script_slug(kind, pattern, url, i)
+        if name in seen_names:
+            name = f"{name}{i}"
+        seen_names.add(name)
+        scripts.append(
+            f"{name} = type=http-{kind},pattern={pattern},requires-body=true,"
+            f"binary-body-mode=true,max-size=-1,timeout=10,script-path={url}{argument}"
+        )
+    if not scripts:
+        fail("[Script] 为空")
+    return scripts
+
+
+def convert(text: str, hash_scripts: bool = True) -> tuple:
+    plugin = parse_plugin(text)
+    meta, sections = plugin["meta"], plugin["sections"]
+    version = meta.get("version")
+    if not version:
+        fail("上游插件没有 #!version")
+    for sec in ("Argument", "Rule", "Rewrite", "Script", "MitM"):
+        if sec not in sections:
+            fail(f"上游插件缺少 [{sec}] 段")
+
+    args = parse_arguments(sections["Argument"])
+    arg_kinds = {a["name"]: a["kind"] for a in args}
+    rules = [r for r in sections["Rule"] if "PROTOCOL,QUIC" not in r]
+    if not rules:
+        fail("[Rule] 过滤后为空")
+    rewrites = parse_rewrites(sections["Rewrite"])
+    scripts = parse_scripts(sections["Script"], arg_kinds, hash_scripts)
+
+    mitm_line = next((l for l in sections["MitM"] if l.startswith("hostname")), "")
+    hostnames = [h.strip() for h in mitm_line.split("=", 1)[1].split(",")]
+    # Surge hostname 通配只认 *. 前缀；rr*.googlevideo.com 已被 *.googlevideo.com 覆盖
+    hostnames = [h for h in hostnames if "*" not in h or h.startswith("*.")]
+    if not hostnames:
+        fail("[MitM] hostname 为空")
+    force_hosts = [h for h in hostnames if h != "youtube.com"]
+
+    arguments = ",".join(f"{a['name']}:{a['default']}" for a in args)
+    arguments_desc = "开关填 true/false，默认全关（去广告核心始终开启）：" + "；".join(
+        f"{a['name']} {a['tag']}" for a in args
+    ) + "。"
+
+    lines = [
+        f"#!name=YouTube 去广告 (TomCatXue v{version} Surge 改写版)",
+        f"#!desc={meta.get('desc', '')} 覆盖 player/ad_break 中插广告切片。"
+        "需开启 MitM、Rewrite 与脚本，并安装信任证书；不要与 Maasea 版同时启用。",
+        f"#!author={meta.get('author', '')}, TomCatXue (Loon 原版); Surge 自动转化",
+        "#!homepage=https://github.com/TomCatXue/MyCookieCenter",
+        f"#!arguments={arguments}",
+        f"#!arguments-desc={arguments_desc}",
+        "",
+        "[General]",
+        "force-http-engine-hosts = %APPEND% "
+        + ", ".join(f"{h}:443" for h in force_hosts),
+        "",
+        "[Rule]",
+        "# 封锁 YouTube 的 QUIC (UDP 443)，强迫回退 TCP/HTTPS，确保 MitM 捕获",
+        *rules,
+        "",
+        "[URL Rewrite]",
+        "# 拦截官方广告统计与跟踪上报",
+        *[f"{p} _ reject" for p in rewrites],
+        "",
+        "[Script]",
+        *scripts,
+        "",
+        "[MITM]",
+        "hostname = %APPEND% " + ", ".join(hostnames),
+        "",
+    ]
+    return version, "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--input", help="本地上游插件文件（默认从上游仓库拉取）")
+    ap.add_argument("--out-dir", default=str(Path(__file__).parent / "modules"),
+                    help="输出目录（默认脚本同级 modules/）")
+    ap.add_argument("--no-script-hash", action="store_true",
+                    help="不拉脚本内容算哈希，保留上游 ?v=")
+    ns = ap.parse_args()
+
+    text = (Path(ns.input).read_text(encoding="utf-8") if ns.input
+            else fetch(UPSTREAM_URL).decode("utf-8"))
+    version, module = convert(text, hash_scripts=not ns.no_script_hash)
+
+    out_dir = Path(ns.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / MODULE_NAME
+    # 清掉旧带版本号的文件名，modules/ 里只留固定名一份
+    for old in out_dir.glob(OLD_MODULE_GLOB):
+        old.unlink()
+        print(f"删除旧版: {old.name}")
+    if out.exists() and out.read_text(encoding="utf-8") == module:
+        print(f"无变化: {out.name} (v{version})")
+        return
+    out.write_text(module, encoding="utf-8")
+    print(f"已生成: {out} (v{version})")
+
+
+if __name__ == "__main__":
+    main()
