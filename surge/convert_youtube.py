@@ -21,9 +21,9 @@
 上游结构大改（解析不到脚本/版本/参数对不上）时直接报错退出，不产出坏模块。
 输出不含生成时间戳：上游没变，输出逐字节不变，工作流就不会空提交。
 
---skip-if-unchanged（工作流用）：先算上游插件 + 其引用 JS 的内容哈希，
-与 surge/youtube-upstream.sha256 里记录的已同步哈希比对；相同说明上游
-没更新，直接跳过不转化；不同才转化，并把新哈希写回记录文件一并提交。
+从上游拉取时先算上游插件 + 其引用 JS 的内容哈希，与已生成模块头部
+# upstream-hash 注释里记录的已同步哈希比对；相同说明上游没更新，直接
+跳过不转化；不同才转化，新哈希随模块一并提交。工作流命令不用改。
 """
 
 import argparse
@@ -40,7 +40,7 @@ UPSTREAM_URL = (
 )
 MODULE_NAME = "YouTube.sgmodule"
 OLD_MODULE_GLOB = "YouTube.AdBlock.TomCatXue-v*.sgmodule"  # 旧带版本号文件名，清理用
-HASH_NAME = "youtube-upstream.sha256"  # 已同步上游内容哈希，脚本同级目录
+HASH_RE = re.compile(r"^# upstream-hash: ([0-9a-f]{64})$", re.M)
 
 _fetch_cache = {}
 
@@ -215,7 +215,8 @@ def parse_scripts(lines: list, arg_kinds: dict, hash_scripts: bool) -> list:
     return scripts
 
 
-def convert(text: str, hash_scripts: bool = True) -> tuple:
+def convert(text: str, hash_scripts: bool = True,
+            upstream_hash_value: str = None) -> tuple:
     plugin = parse_plugin(text)
     meta, sections = plugin["meta"], plugin["sections"]
     version = meta.get("version")
@@ -251,6 +252,8 @@ def convert(text: str, hash_scripts: bool = True) -> tuple:
         "需开启 MitM、Rewrite 与脚本，并安装信任证书；不要与 Maasea 版同时启用。",
         f"#!author={meta.get('author', '')}, TomCatXue (Loon 原版); Surge 自动转化",
         "#!homepage=https://github.com/TomCatXue/MyCookieCenter",
+        *([f"# upstream-hash: {upstream_hash_value}"]
+          if upstream_hash_value else []),
         f"#!arguments={arguments}",
         f"#!arguments-desc={arguments_desc}",
         "",
@@ -279,19 +282,22 @@ def main() -> None:
                     help="输出目录（默认脚本同级 modules/）")
     ap.add_argument("--no-script-hash", action="store_true",
                     help="不拉脚本内容算哈希，保留上游 ?v=")
-    ap.add_argument("--skip-if-unchanged", action="store_true",
-                    help="上游哈希与已同步记录相同就跳过转化（工作流用）")
     ns = ap.parse_args()
 
+    out_dir = Path(ns.out_dir)
+    out = out_dir / MODULE_NAME
     plugin_bytes = (Path(ns.input).read_bytes() if ns.input
                     else fetch(UPSTREAM_URL))
-    hash_file = Path(__file__).parent / HASH_NAME
+
+    # 上游有更新才转化：哈希与模块头部记录相同就跳过（本地 --input 不跳过）
     new_hash = None
-    if ns.skip_if_unchanged:
+    if not ns.input:
         new_hash = upstream_hash(plugin_bytes,
                                  hash_scripts=not ns.no_script_hash)
-        old_hash = (hash_file.read_text(encoding="utf-8").strip()
-                    if hash_file.exists() else "")
+        old_hash = ""
+        if out.exists():
+            m = HASH_RE.search(out.read_text(encoding="utf-8"))
+            old_hash = m.group(1) if m else ""
         if new_hash == old_hash:
             print(f"上游无更新（哈希 {new_hash[:12]} 未变），跳过转化")
             return
@@ -299,11 +305,10 @@ def main() -> None:
               f"{new_hash[:12]}），开始转化")
 
     version, module = convert(plugin_bytes.decode("utf-8"),
-                              hash_scripts=not ns.no_script_hash)
+                              hash_scripts=not ns.no_script_hash,
+                              upstream_hash_value=new_hash)
 
-    out_dir = Path(ns.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / MODULE_NAME
     # 清掉旧带版本号的文件名，modules/ 里只留固定名一份
     for old in out_dir.glob(OLD_MODULE_GLOB):
         old.unlink()
@@ -313,9 +318,7 @@ def main() -> None:
     else:
         out.write_text(module, encoding="utf-8")
         print(f"已生成: {out} (v{version})")
-    if new_hash is not None:
-        hash_file.write_text(new_hash + "\n", encoding="utf-8")
-        print(f"已记录上游哈希: {hash_file.name}")
+
 
 
 if __name__ == "__main__":

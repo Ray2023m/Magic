@@ -2,6 +2,7 @@
 #!desc=移除广告/短片按钮/智能助手/商品/竖屏直播，解锁高码率画质/精彩跳转/通勤模式，内置画中画与后台播放，支持外语字幕智能识别中英机翻与QUIC防穿透。 覆盖 player/ad_break 中插广告切片。需开启 MitM、Rewrite 与脚本，并安装信任证书；不要与 Maasea 版同时启用。
 #!author=Maasea, gholts, RuCu6, devchristian1337, TomCatXue (Loon 原版); Surge 自动转化
 #!homepage=https://github.com/TomCatXue/MyCookieCenter
+# upstream-hash: 9a226dd855aa45475b4bccfb330b78ff4983a3f5678f95c2e486bc231c1f462d
 #!arguments=autoHd:false,jumpAhead:false,onTheGo:false,translation_enabled:false,translation_target:zh-CN,blockAi:false,blockGames:false,blockShorts:false,blockStore:false,blockUpload:false,blockVerticalLive:false
 #!arguments-desc=开关填 true/false，默认全关（去广告核心始终开启）：autoHd 自动最高画质；jumpAhead 启用精彩跳转；onTheGo 启用通勤模式；translation_enabled 启用字幕机翻；translation_target 字幕目标语言；blockAi 隐藏智能助手；blockGames 隐藏游戏中心；blockShorts 隐藏短片按钮；blockStore 隐藏商品推荐；blockUpload 隐藏上传按钮；blockVerticalLive 隐藏竖屏直播。
 
