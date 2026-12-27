@@ -20,12 +20,17 @@
 
 上游结构大改（解析不到脚本/版本/参数对不上）时直接报错退出，不产出坏模块。
 输出不含生成时间戳：上游没变，输出逐字节不变，工作流就不会空提交。
+
+--skip-if-unchanged（工作流用）：先算上游插件 + 其引用 JS 的内容哈希，
+与 surge/youtube-upstream.sha256 里记录的已同步哈希比对；相同说明上游
+没更新，直接跳过不转化；不同才转化，并把新哈希写回记录文件一并提交。
 """
 
 import argparse
 import hashlib
 import re
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -35,12 +40,45 @@ UPSTREAM_URL = (
 )
 MODULE_NAME = "YouTube.sgmodule"
 OLD_MODULE_GLOB = "YouTube.AdBlock.TomCatXue-v*.sgmodule"  # 旧带版本号文件名，清理用
+HASH_NAME = "youtube-upstream.sha256"  # 已同步上游内容哈希，脚本同级目录
+
+_fetch_cache = {}
 
 
 def fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "youtube-surge-sync"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
+    if url in _fetch_cache:
+        return _fetch_cache[url]
+    last_err = None
+    for attempt in range(3):  # 拉取抖动重试，别一次失败就整条工作流挂掉
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "youtube-surge-sync"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+            _fetch_cache[url] = data
+            return data
+        except Exception as e:
+            last_err = e
+            if attempt < 2:
+                time.sleep(5 * (attempt + 1))
+    raise last_err
+
+
+def upstream_hash(plugin_bytes: bytes, hash_scripts: bool = True) -> str:
+    """上游内容哈希：插件文件本身 + 其 [Script] 引用的 JS 内容。
+
+    上游只改 JS 没 bump 插件版本也算更新；插件注释之类无关改动也会
+    触发一次转化，转化结果不变时只更新哈希记录，不会空提交模块。
+    """
+    h = hashlib.sha256(plugin_bytes)
+    if hash_scripts:
+        text = plugin_bytes.decode("utf-8")
+        urls = sorted({u.split("?")[0] for u in
+                       re.findall(r'script\("(https?://[^"]+)"', text)})
+        for url in urls:
+            h.update(url.encode("utf-8"))
+            h.update(fetch(url))
+    return h.hexdigest()
 
 
 def fail(msg: str) -> None:
@@ -241,11 +279,27 @@ def main() -> None:
                     help="输出目录（默认脚本同级 modules/）")
     ap.add_argument("--no-script-hash", action="store_true",
                     help="不拉脚本内容算哈希，保留上游 ?v=")
+    ap.add_argument("--skip-if-unchanged", action="store_true",
+                    help="上游哈希与已同步记录相同就跳过转化（工作流用）")
     ns = ap.parse_args()
 
-    text = (Path(ns.input).read_text(encoding="utf-8") if ns.input
-            else fetch(UPSTREAM_URL).decode("utf-8"))
-    version, module = convert(text, hash_scripts=not ns.no_script_hash)
+    plugin_bytes = (Path(ns.input).read_bytes() if ns.input
+                    else fetch(UPSTREAM_URL))
+    hash_file = Path(__file__).parent / HASH_NAME
+    new_hash = None
+    if ns.skip_if_unchanged:
+        new_hash = upstream_hash(plugin_bytes,
+                                 hash_scripts=not ns.no_script_hash)
+        old_hash = (hash_file.read_text(encoding="utf-8").strip()
+                    if hash_file.exists() else "")
+        if new_hash == old_hash:
+            print(f"上游无更新（哈希 {new_hash[:12]} 未变），跳过转化")
+            return
+        print(f"上游有更新（哈希 {old_hash[:12] or '无记录'} -> "
+              f"{new_hash[:12]}），开始转化")
+
+    version, module = convert(plugin_bytes.decode("utf-8"),
+                              hash_scripts=not ns.no_script_hash)
 
     out_dir = Path(ns.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -255,10 +309,13 @@ def main() -> None:
         old.unlink()
         print(f"删除旧版: {old.name}")
     if out.exists() and out.read_text(encoding="utf-8") == module:
-        print(f"无变化: {out.name} (v{version})")
-        return
-    out.write_text(module, encoding="utf-8")
-    print(f"已生成: {out} (v{version})")
+        print(f"模块无变化: {out.name} (v{version})")
+    else:
+        out.write_text(module, encoding="utf-8")
+        print(f"已生成: {out} (v{version})")
+    if new_hash is not None:
+        hash_file.write_text(new_hash + "\n", encoding="utf-8")
+        print(f"已记录上游哈希: {hash_file.name}")
 
 
 if __name__ == "__main__":
