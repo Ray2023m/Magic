@@ -400,7 +400,8 @@ function runProbes() {
     }
     // 经 Tailscale 策略先预热再测（避开会话唤醒耗时），再按本机规则测一次对比
     var viaPolicy = once(true).then(function () { return once(true); });
-    return Promise.all([viaPolicy, once(false)]).then(function (all) {
+    var viaRules = once(false).then(function () { return once(false); });
+    return Promise.all([viaPolicy, viaRules]).then(function (all) {
       return { name: p.name, ok: all[0].ok, status: all[0].status, ms: all[0].ms,
                error: all[0].error, ruleOk: all[1].ok, ruleMs: all[1].ms };
     });
