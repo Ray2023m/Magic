@@ -157,7 +157,7 @@ jobs:
               rm -f "$f"
               remove_count=$((remove_count + 1))
             fi
-          done < <(find Rules/mihomo/geosite Rules/mihomo/geoip Rules/surge/geosite Rules/surge/geoip -type f \( -name '*.mrs' -o -name '*.list' \) 2>/dev/null | sort)
+          done < <(find Rules/mihomo/geosite Rules/mihomo/geoip Rules/surge -type f \( -name '*.mrs' -o -name '*.list' \) 2>/dev/null | sort)
 
           echo "filter result: kept=${keep_count} removed=${remove_count}"
 
@@ -167,12 +167,10 @@ jobs:
           set -eux
           echo "=== Rules/mihomo/geosite/ ===" && ls Rules/mihomo/geosite/ | head -10 || true
           echo "=== Rules/mihomo/geoip/ ===" && ls Rules/mihomo/geoip/ | head -10 || true
-          echo "=== Rules/surge/geosite/ ===" && ls Rules/surge/geosite/ | head -10 || true
-          echo "=== Rules/surge/geoip/ ===" && ls Rules/surge/geoip/ | head -10 || true
+          echo "=== Rules/surge/ ===" && ls Rules/surge/ | head -10 || true
           echo "geosite mrs  : $(find Rules/mihomo/geosite -name '*.mrs'  | wc -l)"
           echo "geoip   mrs  : $(find Rules/mihomo/geoip   -name '*.mrs'  | wc -l)"
-          echo "surge geosite list : $(find Rules/surge/geosite -name '*.list' | wc -l)"
-          echo "surge geoip   list : $(find Rules/surge/geoip   -name '*.list' | wc -l)"
+          echo "surge list : $(find Rules/surge -name '*.list' | wc -l)"
           git status --porcelain || true
 
 
