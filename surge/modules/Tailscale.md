@@ -11,7 +11,7 @@ Surge → 模块 → 安装新模块，粘贴模块链接，启用后在模块�
 推荐 OAuth 只读凭证：
 
 1. 打开 Tailscale 管理后台 → Settings → OAuth clients → 新建
-2. 权限只勾 `devices:core:read`（只读设备信息）
+2. 权限只勾两个只读：Devices → Core 的 Read（设备在线状态）和 Devices → Routes 的 Read（子网路由显示），其余全不勾，尤其不要勾任何 Write
 3. 把 Client ID / Secret 填进模块参数 `OAUTH_ID` / `OAUTH_SECRET`
 
 或 API 令牌：Settings → Keys 生成 `tskey-api-` 开头的令牌填 `TOKEN`。注意 API 令牌权限与账号相同、最长 90 天过期，不如 OAuth 只读安全。
