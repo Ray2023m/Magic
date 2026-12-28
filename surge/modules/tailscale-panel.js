@@ -336,16 +336,17 @@ function parseProbes(str) {
 function runProbes() {
   var probes = parseProbes(cfg.probes);
   return Promise.all(probes.map(function (p) {
-    var opts = { url: p.url, timeout: 6, insecure: true, "auto-redirect": false };
-    if (resolvedPolicy) opts.policy = resolvedPolicy;
-    return http(opts).then(function (r) {
-      return {
-        name: p.name,
-        ok: !r.error && r.status > 0,
-        status: r.status,
-        ms: r.ms,
-        error: r.error || ""
-      };
+    function once(usePolicy) {
+      var opts = { url: p.url, timeout: 6, insecure: true, "auto-redirect": false };
+      if (usePolicy && resolvedPolicy) opts.policy = resolvedPolicy;
+      return http(opts).then(function (r) {
+        return { ok: !r.error && r.status > 0, status: r.status, ms: r.ms, error: r.error || "" };
+      });
+    }
+    // 经 Tailscale 策略测一次，再按本机规则测一次，对比是否绕中继
+    return Promise.all([once(true), once(false)]).then(function (all) {
+      return { name: p.name, ok: all[0].ok, status: all[0].status, ms: all[0].ms,
+               error: all[0].error, ruleOk: all[1].ok, ruleMs: all[1].ms };
     });
   }));
 }
@@ -391,7 +392,8 @@ function renderPanel(devResult, probes, apiError, now, traffic) {
 
   probes.forEach(function (p) {
     if (p.ok) {
-      lines.push("✓ " + p.name + "　" + p.ms + "ms");
+      lines.push("✓ " + p.name + "　Tailscale " + p.ms + "ms" +
+                 (p.ruleOk ? " · 按规则 " + p.ruleMs + "ms" : " · 按规则不通"));
     } else {
       style = style === "error" ? "error" : "alert";
       lines.push("✕ " + p.name + "  不通" + (p.error ? "（" + p.error + "）" : ""));
