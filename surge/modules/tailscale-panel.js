@@ -171,6 +171,147 @@ function summarizeDevices(devices, now) {
   return list;
 }
 
+
+// ---------- Surge 内 Tailscale 策略流量 ----------
+var resolvedPolicy = "";
+
+function normalizeName(n) {
+  return String(n || "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function httpAPI(path) {
+  return new Promise(function (resolve) {
+    if (typeof $httpAPI === "undefined") return resolve(null);
+    try {
+      $httpAPI("GET", path, {}, function (result) { resolve(result || null); });
+    } catch (e) { resolve(null); }
+  });
+}
+
+// 策略名容错：参数填的与配置实际名字空格/大小写不一致时自动对齐；
+// 没填时自动找名字里带 tailscale 的策略。
+function resolvePolicy() {
+  return httpAPI("/v1/policies").then(function (r) {
+    var names = [];
+    if (r) {
+      names = (r.proxies || []).concat(r["policy-groups"] || []);
+    }
+    if (cfg.policy) {
+      var want = normalizeName(cfg.policy);
+      for (var i = 0; i < names.length; i++) {
+        if (normalizeName(names[i]) === want) { resolvedPolicy = names[i]; return; }
+      }
+      // 填的名字在配置里不存在（如误填设备名）时，自动找 tailscale 策略
+      var auto = names.filter(function (n) { return normalizeName(n).indexOf("tailscale") >= 0; });
+      if (auto.length === 1) { resolvedPolicy = auto[0]; return; }
+      resolvedPolicy = cfg.policy;
+      return;
+    }
+    var hits = names.filter(function (n) { return normalizeName(n).indexOf("tailscale") >= 0; });
+    if (hits.length === 1) resolvedPolicy = hits[0];
+  });
+}
+
+function fmtBytes(n) {
+  if (!n || n < 0) return "0 B";
+  var units = ["B", "KB", "MB", "GB", "TB"];
+  var i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(n >= 100 ? 0 : 1)) + " " + units[i];
+}
+
+function fmtSpeed(n) { return fmtBytes(n || 0) + "/s"; }
+
+function fetchTraffic() {
+  return Promise.all([httpAPI("/v1/traffic"), httpAPI("/v1/requests/active")]).then(function (all) {
+    var traffic = all[0];
+    var active = all[1];
+    var entry = null;
+    if (traffic && traffic.connector) {
+      var want = normalizeName(resolvedPolicy);
+      Object.keys(traffic.connector).forEach(function (k) {
+        if (normalizeName(k) === want) entry = traffic.connector[k];
+      });
+    }
+    var reqs = [];
+    if (active && active.requests) {
+      var want2 = normalizeName(resolvedPolicy);
+      reqs = active.requests.filter(function (r) {
+        return normalizeName(r.policyName) === want2 ||
+               normalizeName(r.originalPolicyName) === want2;
+      });
+    }
+    var totalIn = 0, totalOut = 0;
+    if (traffic && traffic.interface) {
+      Object.keys(traffic.interface).forEach(function (k) {
+        totalIn += traffic.interface[k].in || 0;
+        totalOut += traffic.interface[k].out || 0;
+      });
+    }
+    return {
+      entry: entry, requests: reqs,
+      startTime: traffic ? traffic.startTime : null,
+      totalIn: totalIn, totalOut: totalOut,
+      policyFound: !!entry
+    };
+  });
+}
+
+function fmtUptime(startTime, now) {
+  if (!startTime) return "";
+  var sec = Math.max(0, Math.floor(now / 1000 - startTime));
+  if (sec < 60) return sec + " 秒";
+  if (sec < 3600) return Math.floor(sec / 60) + " 分钟";
+  if (sec < 86400) return Math.floor(sec / 3600) + " 小时 " + Math.floor((sec % 3600) / 60) + " 分钟";
+  return Math.floor(sec / 86400) + " 天 " + Math.floor((sec % 86400) / 3600) + " 小时";
+}
+
+function trafficLines(t, now) {
+  if (!t) return [];
+  var lines = [];
+  var surgeParts = [];
+  var up = fmtUptime(t.startTime, now);
+  if (up) surgeParts.push("运行 " + up);
+  if (t.totalIn || t.totalOut) surgeParts.push("总流量 ↓" + fmtBytes(t.totalIn) + " ↑" + fmtBytes(t.totalOut));
+  if (surgeParts.length) lines.push("Surge " + surgeParts.join(" · "));
+  var e = t.entry;
+  if (!e) {
+    lines.push("Tailscale 流量不可用（当前配置里没有 Tailscale 策略）");
+  }
+  if (e) {
+    lines.push("Tailscale 流量 ↓" + fmtSpeed(e.inCurrentSpeed) + " ↑" + fmtSpeed(e.outCurrentSpeed) +
+               " · 累计 ↓" + fmtBytes(e.in) + " ↑" + fmtBytes(e.out));
+    if (e.inMaxSpeed || e.outMaxSpeed) {
+      lines.push("峰值 ↓" + fmtSpeed(e.inMaxSpeed) + " ↑" + fmtSpeed(e.outMaxSpeed) + "（本次运行）");
+    }
+  }
+  if (t.requests.length) {
+    var byHost = {};
+    t.requests.forEach(function (r) {
+      var host = r.remoteHost || "";
+      if (!host && r.URL) {
+        var m = String(r.URL).match(/^[a-z]+:\/\/([^\/:]+)/i);
+        host = m ? m[1] : r.URL;
+      }
+      if (!byHost[host]) byHost[host] = { bytes: 0, speed: 0, count: 0 };
+      byHost[host].bytes += (r.inBytes || 0) + (r.outBytes || 0);
+      byHost[host].speed += (r.inCurrentSpeed || 0) + (r.outCurrentSpeed || 0);
+      byHost[host].count++;
+    });
+    var hosts = Object.keys(byHost).sort(function (a, b) { return byHost[b].bytes - byHost[a].bytes; });
+    lines.push("活跃连接 " + t.requests.length + " 条");
+    hosts.slice(0, 3).forEach(function (h) {
+      var v = byHost[h];
+      lines.push("  " + h + "  " + fmtBytes(v.bytes) +
+                 (v.speed > 0 ? " · " + fmtSpeed(v.speed) : "") +
+                 (v.count > 1 ? " · " + v.count + " 条" : ""));
+    });
+  } else if (e) {
+    lines.push("活跃连接 0 条");
+  }
+  return lines;
+}
+
 // ---------- HTTP 探活 ----------
 function parseProbes(str) {
   if (!str) return [];
@@ -187,7 +328,7 @@ function runProbes() {
   var probes = parseProbes(cfg.probes);
   return Promise.all(probes.map(function (p) {
     var opts = { url: p.url, timeout: 6, insecure: true, "auto-redirect": false };
-    if (cfg.policy) opts.policy = cfg.policy;
+    if (resolvedPolicy) opts.policy = resolvedPolicy;
     return http(opts).then(function (r) {
       return {
         name: p.name,
@@ -203,7 +344,7 @@ function runProbes() {
 // ---------- 面板 ----------
 function pad(n) { return (n < 10 ? "0" : "") + n; }
 
-function renderPanel(devResult, probes, apiError, now) {
+function renderPanel(devResult, probes, apiError, now, traffic) {
   var lines = [];
   var style = "good";
   var title;
@@ -236,6 +377,8 @@ function renderPanel(devResult, probes, apiError, now) {
     });
     if (list.length > 15) lines.push("… 还有 " + (list.length - 15) + " 台");
   }
+
+  trafficLines(traffic, now).forEach(function (l) { lines.push(l); });
 
   probes.forEach(function (p) {
     if (p.ok) {
@@ -285,6 +428,8 @@ function runWatch(devResult, probes, apiError, now) {
       }
     });
   }
+  trafficLines(traffic, now).forEach(function (l) { lines.push(l); });
+
   probes.forEach(function (p) {
     state.probes[p.name] = p.ok;
     if (prev && prev.probes && typeof prev.probes[p.name] === "boolean" && prev.probes[p.name] !== p.ok) {
@@ -302,17 +447,20 @@ function runWatch(devResult, probes, apiError, now) {
 
 // ---------- 主流程 ----------
 var now = Date.now();
-Promise.all([
-  fetchDevices().then(
-    function (r) { return { result: r, error: null }; },
-    function (e) { return { result: { skipped: false, devices: [] }, error: e.message || String(e) }; }
-  ),
-  runProbes()
-]).then(function (all) {
+resolvePolicy().then(function () {
+  return Promise.all([
+    fetchDevices().then(
+      function (r) { return { result: r, error: null }; },
+      function (e) { return { result: { skipped: false, devices: [] }, error: e.message || String(e) }; }
+    ),
+    runProbes(),
+    isCron ? Promise.resolve(null) : fetchTraffic()
+  ]);
+}).then(function (all) {
   var dev = all[0];
   var probes = all[1];
   if (isCron) runWatch(dev.result, probes, dev.error, now);
-  else renderPanel(dev.result, probes, dev.error, now);
+  else renderPanel(dev.result, probes, dev.error, now, all[2]);
 }).catch(function (e) {
   if (isCron) finish({});
   else finish({ title: "Tailscale · 脚本异常", content: "✕ " + (e.message || String(e)), style: "error" });
