@@ -21,6 +21,7 @@ function parseArgument(str) {
     var k = pair.slice(0, i).trim();
     var v = pair.slice(i + 1).trim();
     try { v = decodeURIComponent(v); } catch (e) {}
+    if (v === "-" && k !== "tailnet") v = "";
     out[k] = v;
   });
   return out;
