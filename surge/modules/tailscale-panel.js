@@ -136,7 +136,7 @@ function derpInfo(d) {
       if (v.preferred || !best || !best.preferred) best = { code: code, ms: ms, preferred: !!v.preferred };
     }
   });
-  return best ? "DERP " + best.code + " " + Math.round(best.ms) + "ms" : "";
+  return best ? "备用DERP " + best.code + " " + Math.round(best.ms) + "ms" : "";
 }
 
 function expiryDays(d, now) {
@@ -223,9 +223,10 @@ function fmtBytes(n) {
 function fmtSpeed(n) { return fmtBytes(n || 0) + "/s"; }
 
 function fetchTraffic() {
-  return Promise.all([httpAPI("/v1/traffic"), httpAPI("/v1/requests/active")]).then(function (all) {
+  return Promise.all([httpAPI("/v1/traffic"), httpAPI("/v1/requests/active"), fetchPathInfo()]).then(function (all) {
     var traffic = all[0];
     var active = all[1];
+    var pathInfo = all[2];
     var entry = null;
     if (traffic && traffic.connector) {
       var want = normalizeName(resolvedPolicy);
@@ -252,7 +253,7 @@ function fetchTraffic() {
       entry: entry, requests: reqs,
       startTime: traffic ? traffic.startTime : null,
       totalIn: totalIn, totalOut: totalOut,
-      policyFound: !!entry
+      policyFound: !!entry, pathInfo: pathInfo
     };
   });
 }
@@ -273,6 +274,52 @@ function speedBar(bytesPerSec) {
   var bar = "";
   for (var i = 0; i < 10; i++) bar += i < filled ? "▰" : "▱";
   return bar;
+}
+
+
+function scanPathInfo(obj, depth) {
+  if (!obj || depth > 6) return "";
+  if (typeof obj === "string") {
+    var v = obj.toLowerCase();
+    if (v === "direct" || v.indexOf("direct ") === 0) return "直连";
+    if (v.indexOf("derp") >= 0 || v.indexOf("relay") >= 0) return "中继";
+    return "";
+  }
+  if (Array.isArray(obj)) {
+    for (var i = 0; i < obj.length; i++) {
+      var r = scanPathInfo(obj[i], depth + 1);
+      if (r) return r;
+    }
+    return "";
+  }
+  if (typeof obj === "object") {
+    var keys = Object.keys(obj);
+    for (var j = 0; j < keys.length; j++) {
+      var k = keys[j].toLowerCase();
+      if (k.indexOf("path") >= 0 || k.indexOf("relay") >= 0 || k.indexOf("direct") >= 0 ||
+          k.indexOf("endpoint") >= 0 || k.indexOf("derp") >= 0) {
+        var val = obj[keys[j]];
+        if (typeof val === "boolean") {
+          if (k.indexOf("direct") >= 0 && val) return "直连";
+          if (k.indexOf("relay") >= 0 && val) return "中继";
+        } else {
+          var r2 = scanPathInfo(val, depth + 1);
+          if (r2) return r2;
+        }
+      }
+    }
+    for (var m = 0; m < keys.length; m++) {
+      var r3 = scanPathInfo(obj[keys[m]], depth + 1);
+      if (r3) return r3;
+    }
+  }
+  return "";
+}
+
+function fetchPathInfo() {
+  if (!resolvedPolicy) return Promise.resolve("");
+  return httpAPI("/v1/policies/detail?policy_name=" + encodeURIComponent(resolvedPolicy))
+    .then(function (r) { return r ? scanPathInfo(r, 0) : ""; });
 }
 
 function trafficLines(t, now) {
@@ -318,6 +365,14 @@ function trafficLines(t, now) {
   if (up) surgeParts.push("运行 " + up);
   if (t.totalIn || t.totalOut) surgeParts.push("↓" + fmtBytes(t.totalIn) + " ↑" + fmtBytes(t.totalOut));
   if (surgeParts.length) lines.push("Surge　" + surgeParts.join(" · "));
+  if (t.pathInfo) {
+    lines.push("路径　" + t.pathInfo);
+  } else if (t.probeMs !== undefined) {
+    lines.push("路径　" + (t.probeMs <= 120 ? "直连" : "疑似中继") +
+               "（探活 " + t.probeMs + "ms 推测）");
+  }
+  if (t.derp) lines.push("中继　" + t.derp.replace("备用DERP ", "备用 "));
+  if (t.routes && t.routes.length) lines.push("路由　" + t.routes.join(" "));
   return lines;
 }
 
@@ -343,8 +398,9 @@ function runProbes() {
         return { ok: !r.error && r.status > 0, status: r.status, ms: r.ms, error: r.error || "" };
       });
     }
-    // 经 Tailscale 策略测一次，再按本机规则测一次，对比是否绕中继
-    return Promise.all([once(true), once(false)]).then(function (all) {
+    // 经 Tailscale 策略先预热再测（避开会话唤醒耗时），再按本机规则测一次对比
+    var viaPolicy = once(true).then(function () { return once(true); });
+    return Promise.all([viaPolicy, once(false)]).then(function (all) {
       return { name: p.name, ok: all[0].ok, status: all[0].status, ms: all[0].ms,
                error: all[0].error, ruleOk: all[1].ok, ruleMs: all[1].ms };
     });
@@ -376,10 +432,8 @@ function renderPanel(devResult, probes, apiError, now, traffic) {
     list.slice(0, 15).forEach(function (d) {
       lines.push((d.online ? "● " : "○ ") + d.name + (d.addr ? "  " + d.addr : ""));
       var parts = [];
-      if (d.online && d.derp) parts.push(d.derp);
       if (!d.online) parts.push("最后在线 " + relTime(d.lastSeen, now));
-      if (d.routes.length) parts.push(d.routes.join(" "));
-      if (d.pendingRoutes.length) parts.push("待批准 " + d.pendingRoutes.join(" "));
+      if (d.pendingRoutes.length) parts.push("待批准路由 " + d.pendingRoutes.join(" "));
       if (!d.authorized) parts.push("未授权");
       if (d.update) parts.push("可更新");
       if (d.expiry !== null && d.expiry <= 14) parts.push("⚠ 密钥 " + d.expiry + " 天后过期");
@@ -388,6 +442,18 @@ function renderPanel(devResult, probes, apiError, now, traffic) {
     if (list.length > 15) lines.push("… 还有 " + (list.length - 15) + " 台");
   }
 
+  if (traffic && !apiError && !devResult.skipped) {
+    var homeDev = summarizeDevices(devResult.devices, now).filter(function (d) {
+      return d.routes.length;
+    })[0];
+    if (homeDev) {
+      traffic.derp = homeDev.derp;
+      traffic.routes = homeDev.routes;
+      traffic.homeName = homeDev.name;
+    }
+    var probeMs = probes.filter(function (x) { return x.ok; }).map(function (x) { return x.ms; });
+    if (probeMs.length) traffic.probeMs = Math.min.apply(null, probeMs);
+  }
   trafficLines(traffic, now).forEach(function (l) { lines.push(l); });
 
   probes.forEach(function (p) {
@@ -437,6 +503,18 @@ function runWatch(devResult, probes, apiError, now) {
         }
       }
     });
+  }
+  if (traffic && !apiError && !devResult.skipped) {
+    var homeDev = summarizeDevices(devResult.devices, now).filter(function (d) {
+      return d.routes.length;
+    })[0];
+    if (homeDev) {
+      traffic.derp = homeDev.derp;
+      traffic.routes = homeDev.routes;
+      traffic.homeName = homeDev.name;
+    }
+    var probeMs = probes.filter(function (x) { return x.ok; }).map(function (x) { return x.ms; });
+    if (probeMs.length) traffic.probeMs = Math.min.apply(null, probeMs);
   }
   trafficLines(traffic, now).forEach(function (l) { lines.push(l); });
 
