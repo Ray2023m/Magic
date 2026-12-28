@@ -266,24 +266,28 @@ function fmtUptime(startTime, now) {
   return Math.floor(sec / 86400) + " 天 " + Math.floor((sec % 86400) / 3600) + " 小时";
 }
 
+function speedBar(bytesPerSec) {
+  // 对数刻度：1KB/s 起步，10MB/s 满格，共 10 格
+  var v = Math.max(0, bytesPerSec || 0);
+  var filled = v <= 1024 ? 0 : Math.min(10, Math.round((Math.log10(v) - 3) / 4 * 10));
+  var bar = "";
+  for (var i = 0; i < 10; i++) bar += i < filled ? "▰" : "▱";
+  return bar;
+}
+
 function trafficLines(t, now) {
   if (!t) return [];
-  var lines = [];
-  var surgeParts = [];
-  var up = fmtUptime(t.startTime, now);
-  if (up) surgeParts.push("运行 " + up);
-  if (t.totalIn || t.totalOut) surgeParts.push("总流量 ↓" + fmtBytes(t.totalIn) + " ↑" + fmtBytes(t.totalOut));
-  if (surgeParts.length) lines.push("Surge " + surgeParts.join(" · "));
+  var lines = ["──────────────"];
   var e = t.entry;
-  if (!e) {
-    lines.push("Tailscale 流量不可用（当前配置里没有 Tailscale 策略）");
-  }
   if (e) {
-    lines.push("Tailscale 流量 ↓" + fmtSpeed(e.inCurrentSpeed) + " ↑" + fmtSpeed(e.outCurrentSpeed) +
-               " · 累计 ↓" + fmtBytes(e.in) + " ↑" + fmtBytes(e.out));
+    lines.push("流量　↓ " + fmtSpeed(e.inCurrentSpeed) + "　↑ " + fmtSpeed(e.outCurrentSpeed));
+    lines.push("　　　" + speedBar((e.inCurrentSpeed || 0) + (e.outCurrentSpeed || 0)));
+    lines.push("累计　↓ " + fmtBytes(e.in) + "　↑ " + fmtBytes(e.out));
     if (e.inMaxSpeed || e.outMaxSpeed) {
-      lines.push("峰值 ↓" + fmtSpeed(e.inMaxSpeed) + " ↑" + fmtSpeed(e.outMaxSpeed) + "（本次运行）");
+      lines.push("峰值　↓ " + fmtSpeed(e.inMaxSpeed) + "　↑ " + fmtSpeed(e.outMaxSpeed));
     }
+  } else {
+    lines.push("流量　不可用（当前配置无 Tailscale 策略）");
   }
   if (t.requests.length) {
     var byHost = {};
@@ -299,16 +303,21 @@ function trafficLines(t, now) {
       byHost[host].count++;
     });
     var hosts = Object.keys(byHost).sort(function (a, b) { return byHost[b].bytes - byHost[a].bytes; });
-    lines.push("活跃连接 " + t.requests.length + " 条");
+    lines.push("活跃　" + t.requests.length + " 条连接");
     hosts.slice(0, 3).forEach(function (h) {
       var v = byHost[h];
-      lines.push("  " + h + "  " + fmtBytes(v.bytes) +
+      lines.push("　　　" + h + "　" + fmtBytes(v.bytes) +
                  (v.speed > 0 ? " · " + fmtSpeed(v.speed) : "") +
                  (v.count > 1 ? " · " + v.count + " 条" : ""));
     });
   } else if (e) {
-    lines.push("活跃连接 0 条");
+    lines.push("活跃　0 条连接");
   }
+  var surgeParts = [];
+  var up = fmtUptime(t.startTime, now);
+  if (up) surgeParts.push("运行 " + up);
+  if (t.totalIn || t.totalOut) surgeParts.push("总流量 ↓" + fmtBytes(t.totalIn) + " ↑" + fmtBytes(t.totalOut));
+  if (surgeParts.length) lines.push("Surge　" + surgeParts.join(" · "));
   return lines;
 }
 
@@ -364,16 +373,16 @@ function renderPanel(devResult, probes, apiError, now, traffic) {
     if (onlineCount < list.length) style = "alert";
 
     list.slice(0, 15).forEach(function (d) {
+      lines.push((d.online ? "● " : "○ ") + d.name + (d.addr ? "  " + d.addr : ""));
       var parts = [];
-      if (d.addr) parts.push(d.addr);
       if (d.online && d.derp) parts.push(d.derp);
       if (!d.online) parts.push("最后在线 " + relTime(d.lastSeen, now));
       if (d.routes.length) parts.push("路由 " + d.routes.join(" "));
-      if (d.pendingRoutes.length) parts.push("待批准路由 " + d.pendingRoutes.join(" "));
+      if (d.pendingRoutes.length) parts.push("待批准 " + d.pendingRoutes.join(" "));
       if (!d.authorized) parts.push("未授权");
       if (d.update) parts.push("可更新");
       if (d.expiry !== null && d.expiry <= 14) parts.push("⚠ 密钥 " + d.expiry + " 天后过期");
-      lines.push((d.online ? "● " : "○ ") + d.name + (parts.length ? "  " + parts.join(" · ") : ""));
+      if (parts.length) lines.push("　" + parts.join(" · "));
     });
     if (list.length > 15) lines.push("… 还有 " + (list.length - 15) + " 台");
   }
@@ -382,25 +391,24 @@ function renderPanel(devResult, probes, apiError, now, traffic) {
 
   probes.forEach(function (p) {
     if (p.ok) {
-      lines.push("⌁ " + p.name + "  " + p.ms + "ms · HTTP " + p.status);
+      lines.push("✓ " + p.name + "　" + p.ms + "ms");
     } else {
       style = style === "error" ? "error" : "alert";
       lines.push("✕ " + p.name + "  不通" + (p.error ? "（" + p.error + "）" : ""));
     }
   });
 
+  var foot = [];
   if (typeof $network !== "undefined" && $network) {
-    var net = [];
-    if ($network.wifi && $network.wifi.ssid) net.push("Wi-Fi " + $network.wifi.ssid);
-    else if ($network["cellular-data"] && $network["cellular-data"].radio) net.push($network["cellular-data"].radio);
-    if ($network.v4 && $network.v4.primaryInterface) net.push($network.v4.primaryInterface);
-    if (net.length) lines.push("本机 " + net.join(" · "));
+    if ($network.wifi && $network.wifi.ssid) foot.push("Wi-Fi " + $network.wifi.ssid);
+    else if ($network["cellular-data"] && $network["cellular-data"].radio) foot.push($network["cellular-data"].radio);
+    if ($network.v4 && $network.v4.primaryInterface) foot.push($network.v4.primaryInterface);
   }
-
   var d = new Date(now);
-  lines.push("更新 " + pad(d.getHours()) + ":" + pad(d.getMinutes()));
+  foot.push("更新 " + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()));
+  lines.push(foot.join(" · "));
 
-  finish({ title: title, content: lines.join("\n"), style: style });
+  finish({ title: title, content: lines.join("\n"), style: style, icon: "network", "icon-color": "#3B82F6" });
 }
 
 // ---------- 定时巡查通知 ----------
