@@ -39,7 +39,9 @@ jobs:
         netflix,youtube,disney,spotify,bilibili,hbo,amazon,copilot,
         facebook,instagram,twitter,telegram,line,nintendo,meta,
         steam,epicgames,whatsapp,perplexity,reddit,onedrive,tiktok@!cn,
-        anthropic,google-gemini,meta-ai,xai,groq,notion,cursor
+        anthropic,google-gemini,meta-ai,xai,groq,notion,cursor,
+        paypal,category-media-cn,category-ai-chat-!cn,poe,huggingface,
+        windsurf,jetbrains-ai,category-entertainment
     steps:
       - name: Checkout
         uses: actions/checkout@v6
