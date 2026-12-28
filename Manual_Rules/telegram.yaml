@@ -17,12 +17,7 @@ payload:
   - DOMAIN-SUFFIX,telegram.me
   - DOMAIN-SUFFIX,telegram.org
   - DOMAIN-SUFFIX,mtproto.org
-  - DOMAIN,api.telegram.org
-  - DOMAIN,core.telegram.org
-  - DOMAIN-SUFFIX,my.telegram.org
-  - DOMAIN-SUFFIX,web.telegram.org
   - DOMAIN-SUFFIX,tdesktop.com
-  - DOMAIN-SUFFIX,desktop.telegram.org
   # ==== 📝 Telegraph / Graph / 生态 ====
   - DOMAIN-SUFFIX,telegra.ph
   - DOMAIN-SUFFIX,legra.ph
@@ -43,7 +38,6 @@ payload:
   - DOMAIN-SUFFIX,cdn-telegram.org
   - DOMAIN-SUFFIX,telegram-cdn.org
   - DOMAIN-SUFFIX,telegramcdn.com
-  - DOMAIN-SUFFIX,media.telegram.org
   - DOMAIN-SUFFIX,telegram.video
   - DOMAIN-SUFFIX,telegram-store.org
   - DOMAIN-SUFFIX,tlgrm.ru
@@ -63,7 +57,6 @@ payload:
   - IP-CIDR,95.161.64.0/18,no-resolve
   - IP-CIDR,185.76.151.0/24,no-resolve
   - IP-CIDR,109.239.140.0/24,no-resolve
-  - IP-CIDR,194.221.61.2/32,no-resolve
   - IP-CIDR,194.221.61.2/32,no-resolve
  
 

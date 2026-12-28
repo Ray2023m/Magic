@@ -18,42 +18,22 @@ payload:
   - DOMAIN-SUFFIX,repo.new
   # API/上传/GraphQL/Packages
   - DOMAIN,github.com
-  - DOMAIN,api.github.com
-  - DOMAIN,uploads.github.com
-  - DOMAIN,graphql.github.com
-  - DOMAIN-SUFFIX,pkg.github.com
   # Clone/SSH(443)
-  - DOMAIN,ssh.github.com
   # 下载/Raw/代码包
-  - DOMAIN-SUFFIX,codeload.github.com
-  - DOMAIN,raw.githubusercontent.com
-  - DOMAIN,objects.githubusercontent.com
   - DOMAIN-SUFFIX,githubusercontent.com
   - DOMAIN-SUFFIX,git.io
   - DOMAIN-SUFFIX,rawgit.com
   - DOMAIN-SUFFIX,rawgithub.com
   # Gist
-  - DOMAIN,gist.github.com
-  - DOMAIN,gist.githubusercontent.com
   # 静态资源/CDN
   - DOMAIN-SUFFIX,ghstatic.net
-  - DOMAIN-SUFFIX,avatars.githubusercontent.com
-  - DOMAIN-SUFFIX,favicons.githubusercontent.com
-  - DOMAIN-SUFFIX,user-images.githubusercontent.com
-  - DOMAIN-SUFFIX,cloud.githubusercontent.com
   - DOMAIN,github-cloud.s3.amazonaws.com
   # Actions/Registry
-  - DOMAIN-SUFFIX,actions.githubusercontent.com
   - DOMAIN-SUFFIX,ghcr.io
   # Copilot（官方 allowlist）
   - DOMAIN-SUFFIX,githubcopilot.com
-  - DOMAIN,copilot-proxy.githubusercontent.com
-  - DOMAIN,origin-tracker.githubusercontent.com
-  - DOMAIN,copilot-telemetry.githubusercontent.com
-  - DOMAIN,collector.github.com
   - DOMAIN,default.exp-tas.com
   # Codespaces（基础入口，动态域名建议用 meta 拉）
-  - DOMAIN-SUFFIX,codespaces.githubusercontent.com
   # Atom/Dependabot/npm
   - DOMAIN-SUFFIX,atom.io
   - DOMAIN-SUFFIX,dependabot.com
