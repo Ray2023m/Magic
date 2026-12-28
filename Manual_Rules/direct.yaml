@@ -1,4 +1,14 @@
 # 直连补充列表(国内域名不解析时，防止走代理使用)
+DOMAIN-SUFFIX,ubits.pp.ua
+DOMAIN-SUFFIX,biko.pp.ua
+DOMAIN-SUFFIX,zarus.pp.ua
+DOMAIN-SUFFIX,186786.xyz
+DOMAIN-SUFFIX,yescaptcha
+DOMAIN-SUFFIX,tailscale.com
+DOMAIN-SUFFIX,tailscale.io
+DOMAIN-SUFFIX,ts.net
+DOMAIN,time.cloudflare.com
+DOMAIN,movie-pilot.org
 
 DOMAIN-SUFFIX,tutu.pm
 DOMAIN-SUFFIX,time.windows.com
@@ -358,7 +368,6 @@ DOMAIN-SUFFIX,sandai.net
 DOMAIN-SUFFIX,thundercdn.com
 DOMAIN-SUFFIX,xunlei.com
 
-
 # Public Direct CDN 公共直连
 #DOMAIN-SUFFIX,ajax.aspnetcdn.com
 #DOMAIN-SUFFIX,ajax.cloudflare.com
@@ -369,8 +378,6 @@ DOMAIN-SUFFIX,bootcss.com
 DOMAIN-SUFFIX,jiasule.com
 DOMAIN-SUFFIX,staticfile.org
 DOMAIN-SUFFIX,upaiyun.com
-
-
 
 # AccelerateDirectSites
 DOMAIN-SUFFIX,10010.com
