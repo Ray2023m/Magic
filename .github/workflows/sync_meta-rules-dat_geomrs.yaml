@@ -156,7 +156,7 @@ jobs:
               rm -f "$f"
               remove_count=$((remove_count + 1))
             fi
-          done < <(find Rules/mihomo/geosite Rules/mihomo/geoip -type f \( -name '*.mrs' -o -name '*.list' \) 2>/dev/null | sort)
+          done < <(find Rules/mihomo/geosite Rules/mihomo/geoip Rules/surge/geosite Rules/surge/geoip -type f \( -name '*.mrs' -o -name '*.list' \) 2>/dev/null | sort)
 
           echo "filter result: kept=${keep_count} removed=${remove_count}"
 
@@ -166,9 +166,12 @@ jobs:
           set -eux
           echo "=== Rules/mihomo/geosite/ ===" && ls Rules/mihomo/geosite/ | head -10 || true
           echo "=== Rules/mihomo/geoip/ ===" && ls Rules/mihomo/geoip/ | head -10 || true
+          echo "=== Rules/surge/geosite/ ===" && ls Rules/surge/geosite/ | head -10 || true
+          echo "=== Rules/surge/geoip/ ===" && ls Rules/surge/geoip/ | head -10 || true
           echo "geosite mrs  : $(find Rules/mihomo/geosite -name '*.mrs'  | wc -l)"
-          echo "geosite list : $(find Rules/mihomo/geosite -name '*.list' | wc -l)"
           echo "geoip   mrs  : $(find Rules/mihomo/geoip   -name '*.mrs'  | wc -l)"
+          echo "surge geosite list : $(find Rules/surge/geosite -name '*.list' | wc -l)"
+          echo "surge geoip   list : $(find Rules/surge/geoip   -name '*.list' | wc -l)"
           git status --porcelain || true
 
 
@@ -183,7 +186,7 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          add_paths=(Rules/mihomo/geosite Rules/mihomo/geoip)
+          add_paths=(Rules/mihomo/geosite Rules/mihomo/geoip Rules/surge)
           [ -e geo ] && add_paths+=(geo)
           [ -e mihomo ] && add_paths+=(mihomo)
           git add -A "${add_paths[@]}"
@@ -206,7 +209,7 @@ jobs:
             git rebase "origin/${BRANCH}"
             git stash pop || true
 
-            add_paths=(Rules/mihomo/geosite Rules/mihomo/geoip)
+            add_paths=(Rules/mihomo/geosite Rules/mihomo/geoip Rules/surge)
             [ -e geo ] && add_paths+=(geo)
             [ -e mihomo ] && add_paths+=(mihomo)
             git add -A "${add_paths[@]}"
