@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # sync_loy_geo_mrs.sh
 # 从 MetaCubeX/meta-rules-dat 下载 geoip/geosite .dat，拆分并输出两种格式：
-#   Rules/mihomo/geosite/ -> .mrs  .list
-#   Rules/mihomo/geoip/   -> .mrs  .list
+#   Rules/mihomo/geosite/ -> .mrs
+#   Rules/mihomo/geoip/   -> .mrs
+#   Rules/surge/geosite/  -> .list（Surge 版，跳过正则规则类型）
+#   Rules/surge/geoip/    -> .list（Surge 版，IP 条目带 no-resolve）
 #
 # 并将 clash/<n>.yaml 中的规则融合进同名输出（宽松去重）：
 #   支持规则类型：DOMAIN-SUFFIX / DOMAIN / DOMAIN-KEYWORD / DOMAIN-REGEX
@@ -23,6 +25,8 @@ GEOSITE_URL='https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/release/
 
 OUT_GEOSITE='Rules/mihomo/geosite'
 OUT_GEOIP='Rules/mihomo/geoip'
+OUT_SURGE_GEOSITE='Rules/surge/geosite'
+OUT_SURGE_GEOIP='Rules/surge/geoip'
 LEGACY_GEO_ROOT='geo'
 LEGACY_MIHOMO_ROOT='mihomo'
 
@@ -112,10 +116,10 @@ fi
 # 3. 清空旧输出（增删同步）
 # ══════════════════════════════════════════════════════════════════════════════
 echo "[3/7] Clean output dirs (full sync)..."
-rm -rf "$OUT_GEOSITE" "$OUT_GEOIP"
+rm -rf "$OUT_GEOSITE" "$OUT_GEOIP" "$OUT_SURGE_GEOSITE" "$OUT_SURGE_GEOIP"
 rm -rf "$LEGACY_GEO_ROOT"
 rm -rf "$LEGACY_MIHOMO_ROOT"
-mkdir -p "$OUT_GEOSITE" "$OUT_GEOIP"
+mkdir -p "$OUT_GEOSITE" "$OUT_GEOIP" "$OUT_SURGE_GEOSITE" "$OUT_SURGE_GEOIP"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 4. Python 批处理 geosite（一次调用处理所有 tag，输出 list）
@@ -125,6 +129,7 @@ python3 "$HELPERS" batch_geosite \
   "$WORKDIR/geosite_txt" \
   "$CLASH_DIR" \
   "$OUT_GEOSITE" \
+  "$OUT_SURGE_GEOSITE" \
   "$MRS_TASKS" \
   "$WORKDIR"
 
@@ -137,6 +142,7 @@ python3 "$HELPERS" batch_geoip \
   "$CLASH_DIR" \
   "$WORKDIR/clash_ip" \
   "$OUT_GEOIP" \
+  "$OUT_SURGE_GEOIP" \
   "$MRS_TASKS" \
   "$WORKDIR"
 
@@ -145,6 +151,7 @@ echo "[5b/7] Batch process Manual_Rules IP entries (Python)..."
 python3 "$HELPERS" batch_manual_ip \
   "$CLASH_IP_DIR" \
   "$OUT_GEOIP" \
+  "$OUT_SURGE_GEOIP" \
   "$MRS_TASKS" \
   "$WORKDIR"
 
@@ -199,9 +206,9 @@ mrs_fail="$(grep -c "^FAIL:" "$mrs_fail_log" 2>/dev/null || echo 0)"
 # ══════════════════════════════════════════════════════════════════════════════
 echo "[7/7] Final counts:"
 echo "  Rules/mihomo/geosite mrs  : $(find "$OUT_GEOSITE"    -name '*.mrs'  | wc -l | tr -d ' ')"
-echo "  Rules/mihomo/geosite list : $(find "$OUT_GEOSITE"    -name '*.list' | wc -l | tr -d ' ')"
+echo "  Rules/surge/geosite  list : $(find "$OUT_SURGE_GEOSITE" -name '*.list' | wc -l | tr -d ' ')"
 echo "  Rules/mihomo/geoip   mrs  : $(find "$OUT_GEOIP"      -name '*.mrs'  | wc -l | tr -d ' ')"
-echo "  Rules/mihomo/geoip   list : $(find "$OUT_GEOIP"      -name '*.list' | wc -l | tr -d ' ')"
+echo "  Rules/surge/geoip    list : $(find "$OUT_SURGE_GEOIP"   -name '*.list' | wc -l | tr -d ' ')"
 
 if [[ $mrs_fail -gt 0 ]]; then
   echo "[WARN] compilation failures: mrs=$mrs_fail"

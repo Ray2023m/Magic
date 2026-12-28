@@ -294,7 +294,7 @@ def parse_geosite_txt(filepath):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def emit_geosite_tag(tag, buckets, clash_rule_files, out_geosite,
-                     mrs_tasks, workdir):
+                     out_surge_geosite, mrs_tasks, workdir):
     """
     为一个 geosite tag 输出全部格式。
     buckets: {"suffix":[], "domain":[], "keyword":[], "regexp":[],
@@ -360,14 +360,18 @@ def emit_geosite_tag(tag, buckets, clash_rule_files, out_geosite,
     # clash_extras 包含 IP-CIDR/IP-ASN 等，会被追加进 list
     all_lines = sort_typed_lines(geo_lines + clash_extras)
 
-    # ── list（geosite 侧 IP 条目加 ,no-resolve）─────────────────────────
+    # ── Surge list（直接写 Rules/surge/geosite，IP 条目加 ,no-resolve）──
+    # Surge 不支持 DOMAIN-REGEX / PROCESS-NAME-REGEX，写出时直接跳过，
+    # 否则含这两类的整个 RULE-SET 会解析报错、加载失败
     list_out = []
     for t, v in all_lines:
+        if t in ("DOMAIN-REGEX", "PROCESS-NAME-REGEX"):
+            continue
         if t in ("IP-CIDR", "IP-CIDR6", "IP-ASN"):
             list_out.append(f"{t},{v},no-resolve")
         else:
             list_out.append(f"{t},{v}")
-    write_lines(os.path.join(out_geosite, f"{tag}.list"), list_out)
+    write_lines(os.path.join(out_surge_geosite, f"{tag}.list"), list_out)
 
     # ── mrs 源文件（suffix + domain，跳过 wildcard）─────────────────────
     # mrs 排序：domain 在前，suffix 在后
@@ -392,9 +396,9 @@ def emit_geosite_tag(tag, buckets, clash_rule_files, out_geosite,
 
 
 def emit_geoip_tag(tag, ipcidr_lines, asn_lines, out_geoip,
-                   mrs_tasks):
+                   out_surge_geoip, mrs_tasks):
     """为一个 geoip tag 输出全部格式（纯 Loyalsoldier 数据）
-    geoip 侧不加 no-resolve"""
+    Surge list 直接写 Rules/surge/geoip，IP 条目加 ,no-resolve"""
     # 构建 typed lines 用于排序
     typed = []
     for v in ipcidr_lines:
@@ -404,9 +408,9 @@ def emit_geoip_tag(tag, ipcidr_lines, asn_lines, out_geoip,
         typed.append(("IP-ASN", v))
     typed = sort_typed_lines(typed)
 
-    # ── list（geoip 不加 no-resolve）──
-    list_out = [f"{t},{v}" for t, v in typed]
-    write_lines(os.path.join(out_geoip, f"{tag}.list"), list_out)
+    # ── Surge list ──
+    list_out = [f"{t},{v},no-resolve" for t, v in typed]
+    write_lines(os.path.join(out_surge_geoip, f"{tag}.list"), list_out)
 
     # mrs 先不登记，等 clash merge 后再登记（见 batch_geoip）
 
@@ -416,8 +420,9 @@ def emit_geoip_tag(tag, ipcidr_lines, asn_lines, out_geoip,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def cmd_batch_geosite(geosite_txt_dir, clash_dir, out_geosite,
-                      mrs_tasks_file, workdir):
+                      out_surge_geosite, mrs_tasks_file, workdir):
     os.makedirs(out_geosite, exist_ok=True)
+    os.makedirs(out_surge_geosite, exist_ok=True)
 
     mrs_tasks = []
     processed = set()
@@ -470,7 +475,7 @@ def cmd_batch_geosite(geosite_txt_dir, clash_dir, out_geosite,
 
         ci, ca = emit_geosite_tag(
             tag, geo_buckets, clash_rule_files,
-            out_geosite,
+            out_geosite, out_surge_geosite,
             mrs_tasks, workdir)
 
         # 缓存 clash 带来的 IP 条目（extra_ipcidr 已去重，直接使用）
@@ -545,8 +550,9 @@ def cmd_batch_geosite(geosite_txt_dir, clash_dir, out_geosite,
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
-                    out_geoip, mrs_tasks_file, workdir):
+                    out_geoip, out_surge_geoip, mrs_tasks_file, workdir):
     os.makedirs(out_geoip, exist_ok=True)
+    os.makedirs(out_surge_geoip, exist_ok=True)
 
     mrs_tasks = []
     processed = set()
@@ -568,7 +574,7 @@ def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
 
         # 生成 mihomo 规则格式（纯 Loyalsoldier 数据）
         emit_geoip_tag(tag, ipcidr_lines, [], out_geoip,
-                       mrs_tasks)
+                       out_surge_geoip, mrs_tasks)
 
         # clash 合并后的 mrs（用合并后数据覆盖纯 geo 数据）
         # 先收集所有需要合并的 IP 条目
@@ -601,6 +607,13 @@ def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
 
         if remove_cidr:
             merged_cidr = [v for v in merged_cidr if v.lower() not in remove_cidr]
+
+        # Surge list 用合并后数据重写（与 mrs 同口径）
+        surge_list = []
+        for v in merged_cidr:
+            t = "IP-CIDR6" if ":" in v else "IP-CIDR"
+            surge_list.append(f"{t},{v},no-resolve")
+        write_lines(os.path.join(out_surge_geoip, f"{tag}.list"), surge_list)
 
         # mrs 用合并后数据（最终版本，覆盖 emit_geoip_tag 里可能登记的）
         if merged_cidr:
@@ -645,7 +658,12 @@ def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
             if not ipcidr:
                 continue
 
-            print(f"[CLASH-ONLY] geoip/{tag} <- {', '.join(clash_files_by_tag.get(tag, []))} (mrs only)")
+            print(f"[CLASH-ONLY] geoip/{tag} <- {', '.join(clash_files_by_tag.get(tag, []))}")
+            surge_list = []
+            for v in ipcidr:
+                t = "IP-CIDR6" if ":" in v else "IP-CIDR"
+                surge_list.append(f"{t},{v},no-resolve")
+            write_lines(os.path.join(out_surge_geoip, f"{tag}.list"), surge_list)
             mrs_src = os.path.join(workdir, "geoip_mrs", f"{tag}.txt")
             os.makedirs(os.path.dirname(mrs_src), exist_ok=True)
             write_lines(mrs_src, ipcidr)
@@ -659,10 +677,10 @@ def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
             f.write(line + "\n")
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# batch_manual_ip：处理 Manual_Rules/ 中的 IP 规则，合并进 Rules/mihomo/geoip
+# batch_manual_ip：处理 Manual_Rules/ 中的 IP 规则，合并进 geoip（mrs 进 mihomo，list 进 surge）
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def cmd_batch_manual_ip(clash_ip_dir, out_geoip,
+def cmd_batch_manual_ip(clash_ip_dir, out_geoip, out_surge_geoip,
                        mrs_tasks_file, workdir):
     if not os.path.isdir(clash_ip_dir):
         print("[INFO] Manual_Rules(IP): ok=0")
@@ -687,17 +705,17 @@ def cmd_batch_manual_ip(clash_ip_dir, out_geoip,
             print(f"[MANUAL-IP] {tag}: no IP entries, skip")
             continue
 
-        # 现有数据（从已生成的 list 文件读取）
-        exist_list = os.path.join(out_geoip, f"{tag}.list")
+        # 现有数据（从已生成的 Surge list 文件读取，行尾带 ,no-resolve）
+        exist_list = os.path.join(out_surge_geoip, f"{tag}.list")
         exist_cidr_list = []
         exist_asn_list = []
         for line in read_lines(exist_list):
             if line.startswith("IP-CIDR6,"):
-                exist_cidr_list.append(line[9:])
+                exist_cidr_list.append(line[9:].removesuffix(",no-resolve"))
             elif line.startswith("IP-CIDR,"):
-                exist_cidr_list.append(line[8:])
+                exist_cidr_list.append(line[8:].removesuffix(",no-resolve"))
             elif line.startswith("IP-ASN,"):
-                exist_asn_list.append(line[7:])
+                exist_asn_list.append(line[7:].removesuffix(",no-resolve"))
 
         # 先按 remove 删除
         remove_cidr_set = set(v.lower() for v in ci_ipcidr_remove)
@@ -732,16 +750,16 @@ def cmd_batch_manual_ip(clash_ip_dir, out_geoip,
 
         print(f"[MANUAL-IP] {tag}: +{len(add_cidr)} CIDRs  +{len(add_asn)} ASNs  -{len(ci_ipcidr_remove)} CIDRs  -{len(ci_asn_remove)} ASNs")
 
-        dst_list = os.path.join(out_geoip, f"{tag}.list")
+        dst_list = os.path.join(out_surge_geoip, f"{tag}.list")
         dst_mrs  = os.path.join(out_geoip, f"{tag}.mrs")
 
         # list 全量重写
         list_out = []
         for v in final_cidr:
             t = "IP-CIDR6" if ":" in v else "IP-CIDR"
-            list_out.append(f"{t},{v}")
+            list_out.append(f"{t},{v},no-resolve")
         for v in final_asn:
-            list_out.append(f"IP-ASN,{v}")
+            list_out.append(f"IP-ASN,{v},no-resolve")
         write_lines(dst_list, list_out)
 
         # mrs（全量重编译）
@@ -796,9 +814,9 @@ def cmd_diff_new_entries(exist_file, new_file, out_file, entry_type):
 # ═══════════════════════════════════════════════════════════════════════════════
 
 COMMANDS = {
-    "batch_geosite":    lambda a: cmd_batch_geosite(a[0], a[1], a[2], a[3], a[4]),
-    "batch_geoip":      lambda a: cmd_batch_geoip(a[0], a[1], a[2], a[3], a[4], a[5]),
-    "batch_manual_ip":  lambda a: cmd_batch_manual_ip(a[0], a[1], a[2], a[3]),
+    "batch_geosite":    lambda a: cmd_batch_geosite(a[0], a[1], a[2], a[3], a[4], a[5]),
+    "batch_geoip":      lambda a: cmd_batch_geoip(a[0], a[1], a[2], a[3], a[4], a[5], a[6]),
+    "batch_manual_ip":  lambda a: cmd_batch_manual_ip(a[0], a[1], a[2], a[3], a[4]),
     "parse_clash":      lambda a: cmd_parse_clash(a[0], a[1], a[2]),
     "merge_dedup":      lambda a: cmd_merge_dedup(a[0], a[1], a[2], a[3]),
     "diff_new_entries":     lambda a: cmd_diff_new_entries(a[0], a[1], a[2], a[3]),
