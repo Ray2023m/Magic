@@ -1,5 +1,3 @@
-DOMAIN,api.telegram.org
-DOMAIN,core.telegram.org
 DOMAIN,api.imem.app
 DOMAIN,api.swiftgram.app
 DOMAIN-SUFFIX,cdn-telegram.org
@@ -24,16 +22,12 @@ DOMAIN-SUFFIX,toncenter.com
 DOMAIN-SUFFIX,tx.me
 DOMAIN-SUFFIX,usercontent.dev
 DOMAIN-SUFFIX,mtproto.org
-DOMAIN-SUFFIX,my.telegram.org
-DOMAIN-SUFFIX,web.telegram.org
-DOMAIN-SUFFIX,desktop.telegram.org
 DOMAIN-SUFFIX,legra.ph
 DOMAIN-SUFFIX,stel.com
 DOMAIN-SUFFIX,telegramdownload.com
 DOMAIN-SUFFIX,tel.onl
 DOMAIN-SUFFIX,telegramusercontent.com
 DOMAIN-SUFFIX,telegramcdn.com
-DOMAIN-SUFFIX,media.telegram.org
 DOMAIN-SUFFIX,telegram.video
 DOMAIN-SUFFIX,telegram-store.org
 DOMAIN-SUFFIX,tlgrm.ru

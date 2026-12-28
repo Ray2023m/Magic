@@ -251,7 +251,6 @@ DOMAIN,yangzhi.app
 DOMAIN,zftksc.cdn-settings.appsflyersdk.com
 DOMAIN,zftksc.launches.appsflyersdk.com
 DOMAIN,1dot1dot1dot1.cloudflare-dns.com
-DOMAIN,dns.cloudflare.com
 DOMAIN,dns.google
 DOMAIN,dns.google.com
 DOMAIN,dns.quad9.net
@@ -332,15 +331,8 @@ DOMAIN,security-filter-dns.cleanbrowsing.org
 DOMAIN,security.cloudflare-dns.com
 DOMAIN,unfiltered.adguard-dns.com
 DOMAIN,dns.securedns.eu
-DOMAIN,www.xesim.cc
 DOMAIN,xesim.cc
-DOMAIN,www.xesim.com
 DOMAIN,xesim.com
-DOMAIN,app.xesim.net
-DOMAIN,esim.xesim.net
-DOMAIN,shop.xesim.com
-DOMAIN,eu.shop.xesim.com
-DOMAIN,ro.shop.xesim.com
 DOMAIN-SUFFIX,000webhost.com
 DOMAIN-SUFFIX,01.org
 DOMAIN-SUFFIX,02weqj32.com
@@ -27061,7 +27053,6 @@ DOMAIN-SUFFIX,zzgays.com
 DOMAIN-SUFFIX,zzycdz.com
 DOMAIN-SUFFIX,cloudflare.org
 DOMAIN-SUFFIX,cfcdn.com
-DOMAIN-SUFFIX,map.fastly.net
 DOMAIN-SUFFIX,bunnycdn.net
 DOMAIN-SUFFIX,bunnycdn.ru
 DOMAIN-SUFFIX,stackpathdns.com
@@ -27079,11 +27070,7 @@ DOMAIN-SUFFIX,wasabisys.com
 DOMAIN-SUFFIX,iij.ad.jp
 DOMAIN-SUFFIX,iijcdn.ad.jp
 DOMAIN-SUFFIX,iijgio.com
-DOMAIN-SUFFIX,cdn.iij.ad.jp
-DOMAIN-SUFFIX,cdn.dmm.com
-DOMAIN-SUFFIX,cdn.gree.net
 DOMAIN-SUFFIX,gree.net
-DOMAIN-SUFFIX,cdn.mobage.jp
 DOMAIN-SUFFIX,mobage.jp
 DOMAIN-SUFFIX,dena.com
 DOMAIN-SUFFIX,alibaba.com
@@ -27096,7 +27083,6 @@ DOMAIN-SUFFIX,alipay.com
 DOMAIN-SUFFIX,alipay.hk
 DOMAIN-SUFFIX,antgroup.com
 DOMAIN-SUFFIX,worldfirst.com
-DOMAIN-SUFFIX,global.alipay.com
 DOMAIN-SUFFIX,lazada.com
 DOMAIN-SUFFIX,lazada.sg
 DOMAIN-SUFFIX,lazada.co.id
@@ -27112,7 +27098,6 @@ DOMAIN-SUFFIX,daraz.com.bd
 DOMAIN-SUFFIX,daraz.com.np
 DOMAIN-SUFFIX,cainiao.com
 DOMAIN-SUFFIX,cainiao-global.com
-DOMAIN-SUFFIX,global.cainiao.com
 DOMAIN-SUFFIX,ibrokers.com
 DOMAIN-SUFFIX,okg.com
 DOMAIN-SUFFIX,ocbc.com
@@ -27131,8 +27116,6 @@ DOMAIN-SUFFIX,hsbcadirect.com
 DOMAIN-SUFFIX,xesim.cc
 DOMAIN-SUFFIX,xesim.com
 DOMAIN-SUFFIX,xesim.net
-DOMAIN-SUFFIX,app.xesim.net
-DOMAIN-SUFFIX,esim.xesim.net
 DOMAIN-SUFFIX,blogdns.org
 DOMAIN-SUFFIX,dyn.com
 DOMAIN-SUFFIX,dyndns-ip.com
