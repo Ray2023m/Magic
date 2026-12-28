@@ -1,0 +1,13 @@
+#!name=Tailscale 状态监控
+#!desc=面板显示 tailnet 设备在线状态、DERP 延迟、子网路由与密钥过期，并可探活 tailnet 内服务；每 10 分钟巡查，状态变化时通知。凭证在模块参数中填写，只发往 api.tailscale.com。
+#!author=Ray2023m
+#!category=Network
+#!arguments=TOKEN,OAUTH_ID,OAUTH_SECRET,TAILNET:-,POLICY,PROBES,NOTIFY:true
+#!arguments-desc=凭证二选一：OAUTH_ID+OAUTH_SECRET（推荐，只读权限）或 TOKEN（API 令牌）。POLICY 填配置里 Tailscale 策略的名字，探活经它访问。PROBES 探活目标，格式 名称@地址:端口，多个用英文分号分隔，如 家里HA@192.168.1.10:8123;NAS@192.168.1.20:5000。NOTIFY=false 关闭状态变化通知。
+
+[Panel]
+Tailscale = title="Tailscale",content="点刷新获取状态",style=info,update-interval=300,script-name=tailscale-panel
+
+[Script]
+tailscale-panel = type=generic,timeout=30,script-path=https://raw.githubusercontent.com/Ray2023m/Magic/main/surge/modules/tailscale-panel.js,argument="token={{{TOKEN}}}&oauth_id={{{OAUTH_ID}}}&oauth_secret={{{OAUTH_SECRET}}}&tailnet={{{TAILNET}}}&policy={{{POLICY}}}&probes={{{PROBES}}}&notify={{{NOTIFY}}}"
+tailscale-watch = type=cron,cronexp="*/10 * * * *",wake-system=true,timeout=30,script-path=https://raw.githubusercontent.com/Ray2023m/Magic/main/surge/modules/tailscale-panel.js,argument="token={{{TOKEN}}}&oauth_id={{{OAUTH_ID}}}&oauth_secret={{{OAUTH_SECRET}}}&tailnet={{{TAILNET}}}&policy={{{POLICY}}}&probes={{{PROBES}}}&notify={{{NOTIFY}}}"
