@@ -316,7 +316,7 @@ function trafficLines(t, now) {
   var surgeParts = [];
   var up = fmtUptime(t.startTime, now);
   if (up) surgeParts.push("运行 " + up);
-  if (t.totalIn || t.totalOut) surgeParts.push("总流量 ↓" + fmtBytes(t.totalIn) + " ↑" + fmtBytes(t.totalOut));
+  if (t.totalIn || t.totalOut) surgeParts.push("↓" + fmtBytes(t.totalIn) + " ↑" + fmtBytes(t.totalOut));
   if (surgeParts.length) lines.push("Surge　" + surgeParts.join(" · "));
   return lines;
 }
@@ -377,7 +377,7 @@ function renderPanel(devResult, probes, apiError, now, traffic) {
       var parts = [];
       if (d.online && d.derp) parts.push(d.derp);
       if (!d.online) parts.push("最后在线 " + relTime(d.lastSeen, now));
-      if (d.routes.length) parts.push("路由 " + d.routes.join(" "));
+      if (d.routes.length) parts.push(d.routes.join(" "));
       if (d.pendingRoutes.length) parts.push("待批准 " + d.pendingRoutes.join(" "));
       if (!d.authorized) parts.push("未授权");
       if (d.update) parts.push("可更新");
