@@ -38,7 +38,8 @@ jobs:
         openai,google,microsoft,github,apple,apple-cn,tiktok,okx,bybit,
         netflix,youtube,disney,spotify,bilibili,hbo,amazon,copilot,
         facebook,instagram,twitter,telegram,line,nintendo,meta,
-        steam,epicgames,whatsapp,perplexity,reddit,onedrive,category-ai-!cn,tiktok@!cn
+        steam,epicgames,whatsapp,perplexity,reddit,onedrive,tiktok@!cn,
+        anthropic,google-gemini,meta-ai,xai,groq,notion,cursor
     steps:
       - name: Checkout
         uses: actions/checkout@v6
