@@ -520,7 +520,7 @@ def cmd_batch_geosite(geosite_txt_dir, clash_dir, out_geosite,
 
             ci, ca = emit_geosite_tag(
                 tag, buckets, rule_files,
-                out_geosite,
+                out_geosite, out_surge_geosite,
                 mrs_tasks, workdir)
 
             all_ci = ci
