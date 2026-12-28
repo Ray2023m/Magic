@@ -4,9 +4,9 @@ helpers.py — sync_loy_geo_mrs.sh 的统一 Python 引擎
 一次调用处理所有 tag，输出全部格式，消除数千次进程启动开销。
 
 用法:
-  python3 helpers.py batch_geosite  <geosite_txt_dir> <manual_rules_dir> <out_geosite> <mrs_tasks> <workdir>
-  python3 helpers.py batch_geoip    <geoip_txt_dir> <manual_rules_dir> <manual_ip_cache_from_geosite> <out_geoip> <mrs_tasks> <workdir>
-  python3 helpers.py batch_manual_ip <manual_rules_dir> <out_geoip> <mrs_tasks> <workdir>
+  python3 helpers.py batch_geosite  <geosite_txt_dir> <manual_rules_dir> <out_geosite> <out_surge> <mrs_tasks> <workdir>
+  python3 helpers.py batch_geoip    <geoip_txt_dir> <manual_rules_dir> <manual_ip_cache_from_geosite> <out_geoip> <out_surge> <mrs_tasks> <workdir>
+  python3 helpers.py batch_manual_ip <manual_rules_dir> <out_geoip> <out_surge> <mrs_tasks> <workdir>
 
   还保留单条命令供 shell 零星调用:
   python3 helpers.py parse_clash       <yaml> <out_dir> <tag>
@@ -40,6 +40,20 @@ def write_lines(path, lines):
     with open(path, "w", encoding="utf-8") as f:
         for line in lines:
             f.write(line + "\n")
+
+
+def merge_surge_ip_lines(path, ip_lines):
+    """把 IP 行融合进 Surge list：保留已有域名行，IP 行去重后排在文件末尾。
+    Surge 每 tag 只输出一个 .list，域名在前、IP 在后。"""
+    domain_lines = [l for l in read_lines(path)
+                    if not l.startswith(("IP-CIDR,", "IP-CIDR6,", "IP-ASN,"))]
+    seen = set()
+    merged_ip = []
+    for l in ip_lines:
+        if l not in seen:
+            seen.add(l)
+            merged_ip.append(l)
+    write_lines(path, domain_lines + merged_ip)
 
 
 def norm_value(rule_type, value):
@@ -398,7 +412,7 @@ def emit_geosite_tag(tag, buckets, clash_rule_files, out_geosite,
 def emit_geoip_tag(tag, ipcidr_lines, asn_lines, out_geoip,
                    out_surge_geoip, mrs_tasks):
     """为一个 geoip tag 输出全部格式（纯 Loyalsoldier 数据）
-    Surge list 直接写 Rules/surge/geoip，IP 条目加 ,no-resolve"""
+    Surge list 融合进 Rules/surge 同名文件，IP 条目加 ,no-resolve"""
     # 构建 typed lines 用于排序
     typed = []
     for v in ipcidr_lines:
@@ -410,7 +424,7 @@ def emit_geoip_tag(tag, ipcidr_lines, asn_lines, out_geoip,
 
     # ── Surge list ──
     list_out = [f"{t},{v},no-resolve" for t, v in typed]
-    write_lines(os.path.join(out_surge_geoip, f"{tag}.list"), list_out)
+    merge_surge_ip_lines(os.path.join(out_surge_geoip, f"{tag}.list"), list_out)
 
     # mrs 先不登记，等 clash merge 后再登记（见 batch_geoip）
 
@@ -613,7 +627,7 @@ def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
         for v in merged_cidr:
             t = "IP-CIDR6" if ":" in v else "IP-CIDR"
             surge_list.append(f"{t},{v},no-resolve")
-        write_lines(os.path.join(out_surge_geoip, f"{tag}.list"), surge_list)
+        merge_surge_ip_lines(os.path.join(out_surge_geoip, f"{tag}.list"), surge_list)
 
         # mrs 用合并后数据（最终版本，覆盖 emit_geoip_tag 里可能登记的）
         if merged_cidr:
@@ -663,7 +677,7 @@ def cmd_batch_geoip(geoip_txt_dir, clash_dir, clash_ip_from_geosite_dir,
             for v in ipcidr:
                 t = "IP-CIDR6" if ":" in v else "IP-CIDR"
                 surge_list.append(f"{t},{v},no-resolve")
-            write_lines(os.path.join(out_surge_geoip, f"{tag}.list"), surge_list)
+            merge_surge_ip_lines(os.path.join(out_surge_geoip, f"{tag}.list"), surge_list)
             mrs_src = os.path.join(workdir, "geoip_mrs", f"{tag}.txt")
             os.makedirs(os.path.dirname(mrs_src), exist_ok=True)
             write_lines(mrs_src, ipcidr)
@@ -760,7 +774,7 @@ def cmd_batch_manual_ip(clash_ip_dir, out_geoip, out_surge_geoip,
             list_out.append(f"{t},{v},no-resolve")
         for v in final_asn:
             list_out.append(f"IP-ASN,{v},no-resolve")
-        write_lines(dst_list, list_out)
+        merge_surge_ip_lines(dst_list, list_out)
 
         # mrs（全量重编译）
         all_cidr_list = list(final_cidr)
